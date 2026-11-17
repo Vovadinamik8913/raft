@@ -128,10 +128,24 @@ curl -s http://localhost:8001/show_log | jq
 ```
 
 `POST /add_entries` принимает непустой массив любых JSON-значений, кроме `null`.
-Успешный ответ: `{"first_index":1,"last_index":2,"commit_index":2}`.
-Узел, который не является лидером, отвечает HTTP 409 и сообщает `leader_id`,
-если он известен. Без кворума запрос ожидает подтверждения, пока клиент не
-прервёт его; запись остаётся в логе неподтверждённой. `GET /show_log` возвращает
+Успешный ответ (HTTP 200): `applied: true` — записи закоммичены кворумом;
+`first_index..last_index` — индексы записей, `commit_index` — фиксация,
+`entries` — записи этого запроса с индексами, `next_index`/`match_index` —
+репликационные карты лидера по пирам (`match_index >= last_index` — узел
+получил записи):
+
+```json
+{"applied":true,"first_index":1,"last_index":2,"commit_index":2,
+ "entries":[{"index":1,"term":1,"command":"hello"},{"index":2,"term":1,"command":{"event":"created"}}],
+ "next_index":{"http://localhost:8002":3},"match_index":{"http://localhost:8002":2}}
+```
+
+Узел, который не является лидером, отвечает HTTP 409 с `leader_id` (если известен)
+и `applied: false`. Если лидерство потеряно в ожидании кворума — HTTP 503,
+`applied: false`, `commit_index < last_index`: записи остались в логе на индексах
+`first_index..last_index`, но не закоммичены; в `match_index` видно, кто успел
+подтвердить. Без кворума запрос ожидает, пока клиент не прервёт его или узел не
+потеряет лидерство. `GET /show_log` возвращает
 `{"entries":[{"index":1,"term":1,"command":"hello"}],"commit_index":1}`.
 Лог локальный: отстающий узел может временно показать меньше записей.
 

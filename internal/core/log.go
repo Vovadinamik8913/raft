@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 
 	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/entity"
@@ -77,6 +78,32 @@ func (n *RaftNode) advanceCommit() {
 	}
 }
 
+func (n *RaftNode) addEntriesResult(applied bool, first, last, term int) dto.AddEntriesResponse {
+	resp := dto.AddEntriesResponse{
+		Applied:     applied,
+		FirstIndex:  first,
+		LastIndex:   last,
+		CommitIndex: n.State.CommitIndex,
+	}
+	if last >= first && len(n.State.Log) >= last &&
+		n.State.Log[first-1].Term == term && n.State.Log[last-1].Term == term {
+		resp.Entries = make([]dto.LogItem, 0, last-first+1)
+		for i := first; i <= last; i++ {
+			resp.Entries = append(resp.Entries, dto.LogItem{Index: i, Term: n.State.Log[i-1].Term,
+				Command: append([]byte(nil), n.State.Log[i-1].Command...)})
+		}
+	}
+	if len(n.State.NextIndex) > 0 {
+		resp.NextIndex = make(map[string]int, len(n.State.NextIndex))
+		maps.Copy(resp.NextIndex, n.State.NextIndex)
+	}
+	if len(n.State.MatchIndex) > 0 {
+		resp.MatchIndex = make(map[string]int, len(n.State.MatchIndex))
+		maps.Copy(resp.MatchIndex, n.State.MatchIndex)
+	}
+	return resp
+}
+
 func (n *RaftNode) AddEntries(ctx context.Context, commands []json.RawMessage) (dto.AddEntriesResponse, error) {
 	n.State.Mu.Lock()
 	if n.stopped {
@@ -102,20 +129,24 @@ func (n *RaftNode) AddEntries(ctx context.Context, commands []json.RawMessage) (
 	n.notify()
 	for {
 		if n.State.CommitIndex >= last {
-			resp := dto.AddEntriesResponse{FirstIndex: first, LastIndex: last, CommitIndex: n.State.CommitIndex}
+			resp := n.addEntriesResult(true, first, last, term)
 			n.State.Mu.Unlock()
 			return resp, nil
 		}
 		if n.stopped || n.State.State != entity.Leader || n.State.CurrentTerm != term {
+			resp := n.addEntriesResult(false, first, last, term)
 			n.State.Mu.Unlock()
-			return dto.AddEntriesResponse{}, ErrLeadershipLost
+			return resp, ErrLeadershipLost
 		}
 		changed := n.changed
 		n.State.Mu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return dto.AddEntriesResponse{}, ctx.Err()
+			n.State.Mu.Lock()
+			resp := n.addEntriesResult(false, first, last, term)
+			n.State.Mu.Unlock()
+			return resp, ctx.Err()
 		}
 		n.State.Mu.Lock()
 	}

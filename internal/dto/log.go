@@ -7,9 +7,13 @@ type AddEntriesRequest struct {
 }
 
 type AddEntriesResponse struct {
-	FirstIndex  int `json:"first_index"`
-	LastIndex   int `json:"last_index"`
-	CommitIndex int `json:"commit_index"`
+	Applied     bool           `json:"applied"`
+	FirstIndex  int            `json:"first_index"`
+	LastIndex   int            `json:"last_index"`
+	CommitIndex int            `json:"commit_index"`
+	Entries     []LogItem      `json:"entries,omitempty"`
+	NextIndex   map[string]int `json:"next_index,omitempty"`
+	MatchIndex  map[string]int `json:"match_index,omitempty"`
 }
 
 type LogItem struct {

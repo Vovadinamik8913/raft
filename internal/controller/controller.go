@@ -88,11 +88,23 @@ func (ctrl *Controller) AddEntries(c *gin.Context) {
 	}
 	resp, err := ctrl.node.AddEntries(c.Request.Context(), req.Entries)
 	if err != nil {
+		body := gin.H{"error": err.Error(), "applied": resp.Applied,
+			"first_index": resp.FirstIndex, "last_index": resp.LastIndex, "commit_index": resp.CommitIndex}
+		if resp.Entries != nil {
+			body["entries"] = resp.Entries
+		}
+		if resp.NextIndex != nil {
+			body["next_index"] = resp.NextIndex
+		}
+		if resp.MatchIndex != nil {
+			body["match_index"] = resp.MatchIndex
+		}
 		if errors.Is(err, node.ErrNotLeader) {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "leader_id": ctrl.node.Status().LeaderID})
+			body["leader_id"] = ctrl.node.Status().LeaderID
+			c.JSON(http.StatusConflict, body)
 			return
 		}
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		c.JSON(http.StatusServiceUnavailable, body)
 		return
 	}
 	c.JSON(http.StatusOK, resp)
