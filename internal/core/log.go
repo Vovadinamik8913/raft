@@ -25,6 +25,33 @@ func (n *RaftNode) candidateLogCurrent(index, term int) bool {
 	return term > lastTerm || (term == lastTerm && index >= lastIndex)
 }
 
+func firstIndexOfTerm(log []entity.LogEntry, index, term int) int {
+	for index > 1 && log[index-2].Term == term {
+		index--
+	}
+	return index
+}
+
+func conflictNextIndex(log []entity.LogEntry, current, conflictIndex, conflictTerm int) int {
+	next := current
+	if conflictTerm > 0 {
+		for i := len(log); i >= 1; i-- {
+			term := log[i-1].Term
+			if term == conflictTerm {
+				next = i + 1
+				break
+			}
+			if term < conflictTerm {
+				break
+			}
+		}
+	}
+	if next == current && conflictIndex > 0 {
+		next = conflictIndex
+	}
+	return min(current-1, next)
+}
+
 func (n *RaftNode) signalChanged() {
 	close(n.changed)
 	n.changed = make(chan struct{})

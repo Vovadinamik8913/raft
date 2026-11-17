@@ -197,7 +197,8 @@ func (n *RaftNode) handleResult(result rpcResult) bool {
 				n.advanceCommit()
 			}
 		} else if n.State.NextIndex[result.peer] > 1 {
-			n.State.NextIndex[result.peer]--
+			n.State.NextIndex[result.peer] = conflictNextIndex(n.State.Log,
+				n.State.NextIndex[result.peer], result.heartbeat.ConflictIndex, result.heartbeat.ConflictTerm)
 			n.notify()
 		}
 		return false
@@ -365,6 +366,11 @@ func (n *RaftNode) AppendEntries(req dto.AppendEntriesRequest) (dto.AppendEntrie
 				n.State.CommitIndex = min(req.LeaderCommit, len(n.State.Log))
 				n.signalChanged()
 			}
+		} else if req.PrevLogIndex > len(n.State.Log) {
+			resp.ConflictIndex = len(n.State.Log) + 1
+		} else if req.PrevLogIndex > 0 {
+			resp.ConflictTerm = n.State.Log[req.PrevLogIndex-1].Term
+			resp.ConflictIndex = firstIndexOfTerm(n.State.Log, req.PrevLogIndex, resp.ConflictTerm)
 		}
 	}
 	return resp, nil

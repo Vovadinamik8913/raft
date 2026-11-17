@@ -12,6 +12,8 @@ type AppendEntriesRequest struct {
 }
 
 type AppendEntriesResponse struct {
-	Term    int  `json:"term"`
-	Success bool `json:"success"`
+	Term          int  `json:"term"`
+	Success       bool `json:"success"`
+	ConflictIndex int  `json:"conflict_index,omitempty"`
+	ConflictTerm  int  `json:"conflict_term,omitempty"`
 }
