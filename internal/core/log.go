@@ -71,6 +71,7 @@ func (n *RaftNode) advanceCommit() {
 		}
 		if count >= (len(n.Peers)+1)/2+1 {
 			n.State.CommitIndex = index
+			n.applyCommitted()
 			n.signalChanged()
 			n.notify()
 			return
@@ -128,6 +129,11 @@ func (n *RaftNode) AddEntries(ctx context.Context, commands []json.RawMessage) (
 	n.advanceCommit()
 	n.notify()
 	for {
+		if len(n.State.Log) < last || n.State.Log[last-1].Term != term {
+			resp := n.addEntriesResult(false, first, last, term)
+			n.State.Mu.Unlock()
+			return resp, ErrLeadershipLost
+		}
 		if n.State.CommitIndex >= last {
 			resp := n.addEntriesResult(true, first, last, term)
 			n.State.Mu.Unlock()

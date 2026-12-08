@@ -13,6 +13,7 @@ import (
 	"github.com/Vovadinamik8913/raft/internal/client"
 	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/entity"
+	"github.com/Vovadinamik8913/raft/internal/kv"
 	"github.com/rs/zerolog/log"
 )
 
@@ -25,12 +26,14 @@ const (
 var ErrUnavailable = errors.New("raft node unavailable")
 
 type RaftNode struct {
-	ID      string
-	Peers   []string
-	State   *entity.State
-	client  *client.Client
-	wake    chan struct{}
-	changed chan struct{}
+	ID          string
+	Peers       []string
+	State       *entity.State
+	client      *client.Client
+	wake        chan struct{}
+	changed     chan struct{}
+	store       kv.Store
+	lastApplied int
 
 	electionDeadline time.Time
 	votes            map[string]bool
@@ -170,6 +173,7 @@ func (n *RaftNode) becomeLeader() {
 	for _, peer := range n.Peers {
 		n.State.NextIndex[peer] = len(n.State.Log) + 1
 	}
+	n.State.Log = append(n.State.Log, entity.LogEntry{Term: n.State.CurrentTerm, Command: []byte(kv.NoOp)})
 	n.advanceCommit()
 	log.Info().Int("term", n.State.CurrentTerm).Msg("became leader")
 }
@@ -363,7 +367,8 @@ func (n *RaftNode) AppendEntries(req dto.AppendEntriesRequest) (dto.AppendEntrie
 				}
 			}
 			if req.LeaderCommit > n.State.CommitIndex {
-				n.State.CommitIndex = min(req.LeaderCommit, len(n.State.Log))
+				n.State.CommitIndex = max(n.State.CommitIndex, min(req.LeaderCommit, req.PrevLogIndex+len(req.Entries)))
+				n.applyCommitted()
 				n.signalChanged()
 			}
 		} else if req.PrevLogIndex > len(n.State.Log) {
