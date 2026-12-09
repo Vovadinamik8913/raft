@@ -11,6 +11,7 @@
         "operationId": "post_query_post",
         "requestBody": {
           "required": true,
+          "description": "JSON-объект с ключом и любым JSON-значением. Максимальный размер тела запроса — 64 МиБ.",
           "content": {
             "application/json": {
               "schema": {
@@ -27,6 +28,9 @@
                 "schema": {}
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeds 64 MiB"
           },
           "422": {
             "description": "Validation Error",
@@ -135,6 +139,9 @@
                 "type": "number"
               },
               {
+                "type": "boolean"
+              },
+              {
                 "items": {},
                 "type": "array"
               },
@@ -169,6 +176,9 @@
               },
               {
                 "type": "number"
+              },
+              {
+                "type": "boolean"
               },
               {
                 "items": {},

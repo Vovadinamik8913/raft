@@ -34,13 +34,9 @@ func Decode(raw json.RawMessage) (dto.HashtablePostOutput, bool) {
 	return command.HashtablePostInput, true
 }
 
-// ValidValue не преобразует JSON-числа во float64 и исключает boolean верхнего уровня по OpenAPI.
+// ValidValue допускает любой JSON, не преобразуя числа во float64.
 func ValidValue(value json.RawMessage) bool {
-	if !json.Valid(value) {
-		return false
-	}
-	v := bytes.TrimSpace(value)
-	return v[0] != 't' && v[0] != 'f'
+	return json.Valid(value)
 }
 
 type Store struct{ values map[string]json.RawMessage }

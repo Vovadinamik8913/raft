@@ -18,9 +18,12 @@ import (
 )
 
 const (
-	ElectionTimeoutMin = 5000 * time.Millisecond
-	ElectionTimeoutMax = 10000 * time.Millisecond
-	HeartbeatInterval  = 500 * time.Millisecond
+	ElectionTimeoutMin = 500 * time.Millisecond
+	ElectionTimeoutMax = 1000 * time.Millisecond
+	HeartbeatInterval  = 50 * time.Millisecond
+
+	// Целевой размер команд в RPC; одна крупная запись передаётся целиком.
+	replicationBatchBytes = 4 << 20
 )
 
 var ErrUnavailable = errors.New("raft node unavailable")
@@ -200,6 +203,9 @@ func (n *RaftNode) handleResult(result rpcResult) bool {
 				n.State.MatchIndex[result.peer] = matched
 				n.advanceCommit()
 			}
+			if matched < len(n.State.Log) {
+				n.notify()
+			}
 		} else if n.State.NextIndex[result.peer] > 1 {
 			n.State.NextIndex[result.peer] = conflictNextIndex(n.State.Log,
 				n.State.NextIndex[result.peer], result.heartbeat.ConflictIndex, result.heartbeat.ConflictTerm)
@@ -246,8 +252,17 @@ func (n *RaftNode) sendHeartbeats(ctx context.Context, workers *sync.WaitGroup, 
 			if prev > 0 {
 				prevTerm = n.State.Log[prev-1].Term
 			}
-			entries := make([]entity.LogEntry, len(n.State.Log)-prev)
-			copy(entries, n.State.Log[prev:])
+			end, batchBytes := prev, 0
+			for end < len(n.State.Log) {
+				size := len(n.State.Log[end].Command)
+				if end > prev && batchBytes+size > replicationBatchBytes {
+					break
+				}
+				batchBytes += size
+				end++
+			}
+			entries := make([]entity.LogEntry, end-prev)
+			copy(entries, n.State.Log[prev:end])
 			for i := range entries {
 				entries[i].Command = append([]byte(nil), entries[i].Command...)
 			}
@@ -329,7 +344,7 @@ func (n *RaftNode) AppendEntries(req dto.AppendEntriesRequest) (dto.AppendEntrie
 	defer n.State.Mu.Unlock()
 	log.Info().Str("leader", req.LeaderID).Int("term", req.Term).
 		Int("prev_log_index", req.PrevLogIndex).Int("prev_log_term", req.PrevLogTerm).
-		Int("leader_commit", req.LeaderCommit).Interface("entries", req.Entries).
+		Int("leader_commit", req.LeaderCommit).Int("entries_count", len(req.Entries)).
 		Msg("received append entries")
 	if n.stopped {
 		return dto.AppendEntriesResponse{}, ErrUnavailable

@@ -21,7 +21,16 @@ func invalid(c *gin.Context, loc []any, message, kind string) {
 
 func (ctrl *Controller) PostQuery(c *gin.Context) {
 	var fields map[string]json.RawMessage
-	if err := decodeRequest(c, &fields); err != nil || fields == nil {
+	if err := decodeRequest(c, &fields); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			requestError(c, err)
+			return
+		}
+		invalid(c, []any{"body"}, "Input should be a JSON object", "model_attributes_type")
+		return
+	}
+	if fields == nil {
 		invalid(c, []any{"body"}, "Input should be a JSON object", "model_attributes_type")
 		return
 	}
@@ -38,7 +47,7 @@ func (ctrl *Controller) PostQuery(c *gin.Context) {
 	}
 	item.Value = fields["value"]
 	if !kv.ValidValue(item.Value) {
-		invalid(c, []any{"body", "value"}, "Expected string, number, array, object or null", "value_error")
+		invalid(c, []any{"body", "value"}, "Expected a valid JSON value", "value_error")
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)

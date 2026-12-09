@@ -27,7 +27,7 @@ func TestKVWriteReadValidation(t *testing.T) {
 	}
 	n.State.State = entity.Leader
 	h := newRouter(n)
-	for _, value := range []string{`"hello"`, `9007199254740993`, `[true,null,{}]`, `{"nested":false}`, `null`} {
+	for _, value := range []string{`"hello"`, `9007199254740993`, `[true,null,{}]`, `{"nested":false}`, `null`, `true`, `false`} {
 		body := `{"key":"x","value":` + value + `}`
 		if w := request(h, "POST", "/query", body); w.Code != 200 || strings.TrimSpace(w.Body.String()) != body {
 			t.Fatalf("write %s: %d %s", value, w.Code, w.Body)
@@ -37,7 +37,7 @@ func TestKVWriteReadValidation(t *testing.T) {
 			t.Fatalf("read: %d %s, want %s", w.Code, w.Body, body)
 		}
 	}
-	for _, body := range []string{`{}`, `{"key":"x"}`, `{"key":null,"value":1}`, `{"key":3,"value":1}`, `{"key":"x","value":true}`, `[]`, `null`, `{} {}`, `{"key":`} {
+	for _, body := range []string{`{}`, `{"key":"x"}`, `{"key":null,"value":1}`, `{"key":3,"value":1}`, `[]`, `null`, `{} {}`, `{"key":`} {
 		w := request(h, "POST", "/query", body)
 		if w.Code != 422 {
 			t.Fatalf("validation %s: %d %s", body, w.Code, w.Body)
@@ -59,7 +59,7 @@ func TestKVWriteReadValidation(t *testing.T) {
 	}
 	w := request(h, "GET", "/log", "")
 	var entries []json.RawMessage
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &entries) != nil || len(entries) != 5 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &entries) != nil || len(entries) != 7 {
 		t.Fatal(w.Code, w.Body)
 	}
 }
