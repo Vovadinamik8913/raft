@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -141,4 +142,17 @@ func requestError(c *gin.Context, err error) {
 		status = http.StatusRequestEntityTooLarge
 	}
 	c.JSON(status, gin.H{"error": err.Error()})
+}
+
+// parseTTLMS читает опциональное поле ttl_ms: отсутствие или null — 0 (без TTL);
+// иначе целое от 1 до 86400000.
+func parseTTLMS(raw json.RawMessage) (int64, bool) {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return 0, true
+	}
+	var ttlMS int64
+	if json.Unmarshal(raw, &ttlMS) != nil || ttlMS < 1 || ttlMS > 86400000 {
+		return 0, false
+	}
+	return ttlMS, true
 }

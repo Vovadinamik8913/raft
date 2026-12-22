@@ -154,6 +154,13 @@
               }
             ],
             "title": "Value"
+          },
+          "ttl_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000,
+            "description": "Опциональный срок действия ключа в миллисекундах; отсутствие поля — бессрочно.",
+            "title": "Ttl Ms"
           }
         },
         "type": "object",

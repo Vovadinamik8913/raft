@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	node "github.com/Vovadinamik8913/raft/internal/core"
 	"github.com/Vovadinamik8913/raft/internal/dto"
@@ -93,6 +94,25 @@ func TestFollowerAppliesOnlyCommittedKV(t *testing.T) {
 		t.Fatal(resp, err)
 	}
 	if w := request(h, "GET", "/query?key=x", ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"key":"x","value":null}` {
+		t.Fatal(w.Code, w.Body)
+	}
+}
+
+func TestQueryTTLExpiry(t *testing.T) {
+	n, _ := node.NewRaftNode("one", nil)
+	n.State.State = entity.Leader
+	h := newRouter(n)
+	if w := request(h, "POST", "/query", `{"key":"ephemeral","value":"soon","ttl_ms":1}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if w := request(h, "GET", "/query?key=ephemeral", ""); w.Code != 404 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := request(h, "POST", "/query", `{"key":"steady","value":"forever"}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := request(h, "POST", "/query", `{"key":"bad","value":1,"ttl_ms":0}`); w.Code != 422 {
 		t.Fatal(w.Code, w.Body)
 	}
 }

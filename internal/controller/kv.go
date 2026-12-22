@@ -50,9 +50,14 @@ func (ctrl *Controller) PostQuery(c *gin.Context) {
 		invalid(c, []any{"body", "value"}, "Expected a valid JSON value", "value_error")
 		return
 	}
+	ttlMS, ok := parseTTLMS(fields["ttl_ms"])
+	if !ok {
+		invalid(c, []any{"body", "ttl_ms"}, "ttl_ms must be an integer between 1 and 86400000", "value_error")
+		return
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
-	if err := ctrl.node.Put(ctx, item); err != nil {
+	if err := ctrl.node.Put(ctx, item, ttlMS); err != nil {
 		status := http.StatusServiceUnavailable
 		body := gin.H{"error": err.Error()}
 		if errors.Is(err, node.ErrNotLeader) {

@@ -28,7 +28,7 @@ func TestWriteWithoutQuorumDoesNotApply(t *testing.T) {
 	n.becomeLeader()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	err := n.Put(ctx, dto.HashtablePostInput{Key: "x", Value: json.RawMessage(`1`)})
+	err := n.Put(ctx, dto.HashtablePostInput{Key: "x", Value: json.RawMessage(`1`)}, 0)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestPendingWriteDoesNotAcknowledgeReplacement(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- n.Put(ctx, dto.HashtablePostInput{Key: "x", Value: json.RawMessage(`1`)}) }()
+	go func() { done <- n.Put(ctx, dto.HashtablePostInput{Key: "x", Value: json.RawMessage(`1`)}, 0) }()
 	select {
 	case <-n.wake:
 	case <-ctx.Done():

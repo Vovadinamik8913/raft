@@ -16,8 +16,9 @@ func (n *RaftNode) applyCommitted() {
 	}
 }
 
-func (n *RaftNode) Put(ctx context.Context, item dto.HashtablePostInput) error {
-	command, err := kv.Encode(item)
+// Put реплицирует запись ключа; ttlMS=0 — без срока действия.
+func (n *RaftNode) Put(ctx context.Context, item dto.HashtablePostInput, ttlMS int64) error {
+	command, err := kv.Encode(item, ttlMS, n.now())
 	if err != nil {
 		return err
 	}

@@ -37,6 +37,7 @@ type RaftNode struct {
 	changed     chan struct{}
 	store       kv.Store
 	lastApplied int
+	now         func() int64
 
 	electionDeadline time.Time
 	votes            map[string]bool
@@ -83,6 +84,7 @@ func NewRaftNode(id string, peers []string) (*RaftNode, error) {
 		client:  client.New(),
 		wake:    make(chan struct{}, 1),
 		changed: make(chan struct{}),
+		now:     func() int64 { return time.Now().UnixMilli() },
 	}, nil
 }
 
