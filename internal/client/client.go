@@ -18,16 +18,20 @@ type Client struct {
 }
 
 func New() *Client {
-	return &Client{httpClient: &http.Client{Timeout: 400 * time.Millisecond}}
+	return &Client{httpClient: &http.Client{}}
 }
 
 func (c *Client) RequestVote(ctx context.Context, peer string, req dto.RequestVoteRequest) (dto.RequestVoteResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
 	var resp dto.RequestVoteResponse
 	err := c.postRPC(ctx, peer+"/request_vote", req, &resp)
 	return resp, err
 }
 
 func (c *Client) AppendEntries(ctx context.Context, peer string, req dto.AppendEntriesRequest) (dto.AppendEntriesResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	var resp dto.AppendEntriesResponse
 	err := c.postRPC(ctx, peer+"/append_entries", req, &resp)
 	return resp, err

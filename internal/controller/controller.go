@@ -16,6 +16,8 @@ type Controller struct {
 	node *node.RaftNode
 }
 
+const maxRequestBodyBytes = 64 << 20
+
 func New(n *node.RaftNode) *Controller {
 	return &Controller{node: n}
 }
@@ -27,7 +29,7 @@ func (ctrl *Controller) Status(c *gin.Context) {
 func (ctrl *Controller) RequestVote(c *gin.Context) {
 	var req dto.RequestVoteRequest
 	if err := decodeRequest(c, &req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		requestError(c, err)
 		return
 	}
 	if req.Term < 0 || strings.TrimSpace(req.CandidateID) == "" || req.LastLogIndex < 0 || req.LastLogTerm < 0 {
@@ -44,7 +46,9 @@ func (ctrl *Controller) RequestVote(c *gin.Context) {
 
 func (ctrl *Controller) AppendEntries(c *gin.Context) {
 	var req dto.AppendEntriesRequest
-	if err := decodeRequest(c, &req); err != nil {
+	// Размер RPC может превышать клиентский лимит из-за служебных полей
+	// и экранирования JSON. Лидер ограничивает размер пакетов отдельно.
+	if err := decodeJSON(c.Request.Body, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -73,7 +77,7 @@ func (ctrl *Controller) ShowLog(c *gin.Context) {
 func (ctrl *Controller) AddEntries(c *gin.Context) {
 	var req dto.AddEntriesRequest
 	if err := decodeRequest(c, &req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		requestError(c, err)
 		return
 	}
 	if len(req.Entries) == 0 {
@@ -111,14 +115,30 @@ func (ctrl *Controller) AddEntries(c *gin.Context) {
 }
 
 func decodeRequest(c *gin.Context, target any) error {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-	decoder := json.NewDecoder(c.Request.Body)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodyBytes)
+	return decodeJSON(c.Request.Body, target)
+}
+
+func decodeJSON(body io.Reader, target any) error {
+	decoder := json.NewDecoder(body)
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return err
+		}
 		return errors.New("expected one JSON object")
 	}
 	return nil
+}
+
+func requestError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		status = http.StatusRequestEntityTooLarge
+	}
+	c.JSON(status, gin.H{"error": err.Error()})
 }

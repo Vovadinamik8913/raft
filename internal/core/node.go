@@ -13,24 +13,30 @@ import (
 	"github.com/Vovadinamik8913/raft/internal/client"
 	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/entity"
+	"github.com/Vovadinamik8913/raft/internal/kv"
 	"github.com/rs/zerolog/log"
 )
 
 const (
-	ElectionTimeoutMin = 5000 * time.Millisecond
-	ElectionTimeoutMax = 10000 * time.Millisecond
-	HeartbeatInterval  = 500 * time.Millisecond
+	ElectionTimeoutMin = 500 * time.Millisecond
+	ElectionTimeoutMax = 1000 * time.Millisecond
+	HeartbeatInterval  = 50 * time.Millisecond
+
+	// Целевой размер команд в RPC; одна крупная запись передаётся целиком.
+	replicationBatchBytes = 4 << 20
 )
 
 var ErrUnavailable = errors.New("raft node unavailable")
 
 type RaftNode struct {
-	ID      string
-	Peers   []string
-	State   *entity.State
-	client  *client.Client
-	wake    chan struct{}
-	changed chan struct{}
+	ID          string
+	Peers       []string
+	State       *entity.State
+	client      *client.Client
+	wake        chan struct{}
+	changed     chan struct{}
+	store       kv.Store
+	lastApplied int
 
 	electionDeadline time.Time
 	votes            map[string]bool
@@ -170,6 +176,7 @@ func (n *RaftNode) becomeLeader() {
 	for _, peer := range n.Peers {
 		n.State.NextIndex[peer] = len(n.State.Log) + 1
 	}
+	n.State.Log = append(n.State.Log, entity.LogEntry{Term: n.State.CurrentTerm, Command: []byte(kv.NoOp)})
 	n.advanceCommit()
 	log.Info().Int("term", n.State.CurrentTerm).Msg("became leader")
 }
@@ -195,6 +202,9 @@ func (n *RaftNode) handleResult(result rpcResult) bool {
 			if matched > n.State.MatchIndex[result.peer] {
 				n.State.MatchIndex[result.peer] = matched
 				n.advanceCommit()
+			}
+			if matched < len(n.State.Log) {
+				n.notify()
 			}
 		} else if n.State.NextIndex[result.peer] > 1 {
 			n.State.NextIndex[result.peer] = conflictNextIndex(n.State.Log,
@@ -242,8 +252,17 @@ func (n *RaftNode) sendHeartbeats(ctx context.Context, workers *sync.WaitGroup, 
 			if prev > 0 {
 				prevTerm = n.State.Log[prev-1].Term
 			}
-			entries := make([]entity.LogEntry, len(n.State.Log)-prev)
-			copy(entries, n.State.Log[prev:])
+			end, batchBytes := prev, 0
+			for end < len(n.State.Log) {
+				size := len(n.State.Log[end].Command)
+				if end > prev && batchBytes+size > replicationBatchBytes {
+					break
+				}
+				batchBytes += size
+				end++
+			}
+			entries := make([]entity.LogEntry, end-prev)
+			copy(entries, n.State.Log[prev:end])
 			for i := range entries {
 				entries[i].Command = append([]byte(nil), entries[i].Command...)
 			}
@@ -325,7 +344,7 @@ func (n *RaftNode) AppendEntries(req dto.AppendEntriesRequest) (dto.AppendEntrie
 	defer n.State.Mu.Unlock()
 	log.Info().Str("leader", req.LeaderID).Int("term", req.Term).
 		Int("prev_log_index", req.PrevLogIndex).Int("prev_log_term", req.PrevLogTerm).
-		Int("leader_commit", req.LeaderCommit).Interface("entries", req.Entries).
+		Int("leader_commit", req.LeaderCommit).Int("entries_count", len(req.Entries)).
 		Msg("received append entries")
 	if n.stopped {
 		return dto.AppendEntriesResponse{}, ErrUnavailable
@@ -363,7 +382,8 @@ func (n *RaftNode) AppendEntries(req dto.AppendEntriesRequest) (dto.AppendEntrie
 				}
 			}
 			if req.LeaderCommit > n.State.CommitIndex {
-				n.State.CommitIndex = min(req.LeaderCommit, len(n.State.Log))
+				n.State.CommitIndex = max(n.State.CommitIndex, min(req.LeaderCommit, req.PrevLogIndex+len(req.Entries)))
+				n.applyCommitted()
 				n.signalChanged()
 			}
 		} else if req.PrevLogIndex > len(n.State.Log) {
