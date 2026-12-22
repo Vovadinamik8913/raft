@@ -39,6 +39,9 @@ type RaftNode struct {
 	lastApplied int
 	now         func() int64
 
+	casResults map[string]kv.CASResult
+	casWaiters map[string]bool
+
 	electionDeadline time.Time
 	votes            map[string]bool
 	running          bool

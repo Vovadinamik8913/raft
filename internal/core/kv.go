@@ -11,8 +11,13 @@ import (
 // applyCommitted вызывается только под State.Mu после продвижения CommitIndex.
 func (n *RaftNode) applyCommitted() {
 	for n.lastApplied < n.State.CommitIndex {
-		n.store.Apply(n.State.Log[n.lastApplied].Command)
 		n.lastApplied++
+		if result := n.store.Apply(n.State.Log[n.lastApplied-1].Command); result != nil && n.casWaiters[result.ID] {
+			if n.casResults == nil {
+				n.casResults = make(map[string]kv.CASResult)
+			}
+			n.casResults[result.ID] = *result
+		}
 	}
 }
 
