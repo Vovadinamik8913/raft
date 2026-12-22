@@ -107,6 +107,55 @@
           }
         }
       }
+    },
+    "/cas": {
+      "post": {
+        "summary": "Post",
+        "description": "Compare-and-swap: атомарно записывает next, если текущее значение ключа совпадает с current. current=null — ключ должен отсутствовать или истечь; next=null — удалить ключ. Опциональный ttl_ms задаёт срок действия (1..86400000). Отправлять на лидера.",
+        "operationId": "post_cas_cas_post",
+        "requestBody": {
+          "required": true,
+          "description": "JSON-объект с ключом, ожидаемым и новым значением. Максимальный размер тела запроса — 64 МиБ.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CASInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Результат сравнения: swapped=true — замена выполнена; current — фактическое значение на момент применения (null — ключ отсутствует)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CASOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Узел не лидер (error, leader_id)"
+          },
+          "413": {
+            "description": "Request body exceeds 64 MiB"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Потеря лидерства или нет кворума за 5 секунд"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -209,6 +258,76 @@
         ],
         "title": "HashtablePostOutput",
         "description": "Ответ на чтение ключа и элемент списка лога (GET /query, GET /log)."
+      },
+      "CASInput": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Key"
+          },
+          "current": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "number"},
+              {"type": "boolean"},
+              {"items": {}, "type": "array"},
+              {"additionalProperties": true, "type": "object"},
+              {"type": "null"}
+            ],
+            "title": "Current",
+            "description": "Ожидаемое значение ключа; null — ключ должен отсутствовать или истечь"
+          },
+          "next": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "number"},
+              {"type": "boolean"},
+              {"items": {}, "type": "array"},
+              {"additionalProperties": true, "type": "object"},
+              {"type": "null"}
+            ],
+            "title": "Next",
+            "description": "Новое значение ключа; null — удалить ключ"
+          },
+          "ttl_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000,
+            "title": "Ttl Ms",
+            "description": "Опциональный срок действия ключа в миллисекундах"
+          }
+        },
+        "type": "object",
+        "required": ["key", "current", "next"],
+        "title": "CASInput"
+      },
+      "CASOutput": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "swapped": {
+            "type": "boolean",
+            "title": "Swapped"
+          },
+          "current": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "number"},
+              {"type": "boolean"},
+              {"items": {}, "type": "array"},
+              {"additionalProperties": true, "type": "object"},
+              {"type": "null"}
+            ],
+            "title": "Current",
+            "description": "Фактическое значение ключа на момент применения; null — ключ отсутствует"
+          }
+        },
+        "type": "object",
+        "required": ["key", "swapped", "current"],
+        "title": "CASOutput"
       },
       "ValidationError": {
         "properties": {

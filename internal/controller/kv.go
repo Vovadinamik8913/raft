@@ -9,7 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	node "github.com/Vovadinamik8913/raft/internal/core"
 	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/kv"
 	"github.com/gin-gonic/gin"
@@ -58,13 +57,7 @@ func (ctrl *Controller) PostQuery(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 	if err := ctrl.node.Put(ctx, item, ttlMS); err != nil {
-		status := http.StatusServiceUnavailable
-		body := gin.H{"error": err.Error()}
-		if errors.Is(err, node.ErrNotLeader) {
-			status = http.StatusConflict
-			body["leader_id"] = ctrl.node.Status().LeaderID
-		}
-		c.JSON(status, body)
+		ctrl.raftError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, item)

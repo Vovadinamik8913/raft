@@ -125,7 +125,7 @@ func TestAPIDocumentation(t *testing.T) {
 		OpenAPI string         `json:"openapi"`
 		Paths   map[string]any `json:"paths"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil || spec.OpenAPI != "3.1.0" || len(spec.Paths) != 2 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil || spec.OpenAPI != "3.1.0" || len(spec.Paths) != 3 {
 		t.Fatal(w.Code, w.Body)
 	}
 	w = request(h, "GET", "/docs", "")

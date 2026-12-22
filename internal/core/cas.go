@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/kv"
 )
 
@@ -42,6 +43,11 @@ func (n *RaftNode) CAS(ctx context.Context, key string, current, next json.RawMe
 		return kv.CASResult{}, err
 	}
 	return kv.CASResult{}, errors.New("cas result not recorded")
+}
+
+// CASInput выполняет compare-and-swap по входу клиентского API.
+func (n *RaftNode) CASInput(ctx context.Context, input dto.CASInput) (kv.CASResult, error) {
+	return n.CAS(ctx, input.Key, input.Current, input.Next, input.TTLMS)
 }
 
 // ReadKey читает локальное подтверждённое значение ключа и срок его действия.

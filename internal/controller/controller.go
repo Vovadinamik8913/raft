@@ -156,3 +156,14 @@ func parseTTLMS(raw json.RawMessage) (int64, bool) {
 	}
 	return ttlMS, true
 }
+
+// raftError отвечает ошибкой узла: 409 с leader_id для фолловера, иначе 503.
+func (ctrl *Controller) raftError(c *gin.Context, err error) {
+	status := http.StatusServiceUnavailable
+	body := gin.H{"error": err.Error()}
+	if errors.Is(err, node.ErrNotLeader) {
+		status = http.StatusConflict
+		body["leader_id"] = ctrl.node.Status().LeaderID
+	}
+	c.JSON(status, body)
+}

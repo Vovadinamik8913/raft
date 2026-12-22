@@ -19,6 +19,7 @@ func newRouter(n *node.RaftNode) http.Handler {
 	router.POST("/request_vote", ctrl.RequestVote)
 	router.POST("/append_entries", ctrl.AppendEntries)
 	router.POST("/query", ctrl.PostQuery)
+	router.POST("/cas", ctrl.PostCAS)
 	router.GET("/query", ctrl.GetQuery)
 	router.GET("/log", ctrl.KVLog)
 	router.GET("/openapi.json", openAPI)
