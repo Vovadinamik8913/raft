@@ -156,6 +156,195 @@
           }
         }
       }
+    },
+    "/lock": {
+      "post": {
+        "summary": "Acquire Lock",
+        "description": "Try-lock: пытается захватить блокировку name для holder с TTL. Отсутствие ключа блокировки означает, что ресурс свободен; занятая блокировка отвечает 409 с текущим владельцем. Повторные попытки выполняет клиент.",
+        "operationId": "post_lock_lock_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockAcquireInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Блокировка захвачена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockAcquireOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Занята другим владельцем или узел не лидер (error, leader_id)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockAcquireOutput"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 64 MiB"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Потеря лидерства или нет кворума за 5 секунд"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Release Lock",
+        "description": "Снимает блокировку, только если её держит указанный holder: токен владельца выполняет роль версии из книги и защищает от снятия чужой или протухшей блокировки.",
+        "operationId": "delete_lock_lock_delete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockReleaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Блокировка снята",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockReleaseOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Не владелец, блокировка свободна или узел не лидер"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Потеря лидерства или нет кворума за 5 секунд"
+          }
+        }
+      },
+      "get": {
+        "summary": "Lock Status",
+        "description": "Локальная проверка текущего владельца блокировки: паттерн «рабочий узел уточняет владельца» из книги.",
+        "operationId": "get_lock_lock_get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Name"
+            },
+            "description": "Имя блокировки"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Текущий владелец",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockStatusOutput"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Блокировка свободна или истекла"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lock/renew": {
+      "post": {
+        "summary": "Renew Lock",
+        "description": "Аренда: продлевает блокировку на новый TTL, только если её держит указанный holder. Возобновлять рекомендуется каждые TTL/2; возобновление протухшей блокировки не проходит.",
+        "operationId": "post_lock_renew_lock_renew_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockAcquireInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Срок продлён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockRenewOutput"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Не владелец или срок истёк"
+          },
+          "413": {
+            "description": "Request body exceeds 64 MiB"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Потеря лидерства или нет кворума за 5 секунд"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -328,6 +517,132 @@
         "type": "object",
         "required": ["key", "swapped", "current"],
         "title": "CASOutput"
+      },
+      "LockAcquireInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "holder": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Holder",
+            "description": "Уникальный токен клиента, рекомендуется UUID"
+          },
+          "ttl_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000,
+            "title": "Ttl Ms"
+          }
+        },
+        "type": "object",
+        "required": ["name", "holder", "ttl_ms"],
+        "title": "LockAcquireInput"
+      },
+      "LockAcquireOutput": {
+        "properties": {
+          "acquired": {
+            "type": "boolean",
+            "title": "Acquired"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "holder": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "null"}
+            ],
+            "title": "Holder",
+            "description": "Токен текущего владельца; null — блокировка свободна"
+          },
+          "ttl_ms": {
+            "type": "integer",
+            "title": "Ttl Ms"
+          }
+        },
+        "type": "object",
+        "required": ["acquired", "name", "holder"],
+        "title": "LockAcquireOutput"
+      },
+      "LockRenewOutput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "holder": {
+            "type": "string",
+            "title": "Holder"
+          },
+          "ttl_ms": {
+            "type": "integer",
+            "title": "Ttl Ms"
+          }
+        },
+        "type": "object",
+        "required": ["name", "holder", "ttl_ms"],
+        "title": "LockRenewOutput"
+      },
+      "LockReleaseInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "holder": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Holder"
+          }
+        },
+        "type": "object",
+        "required": ["name", "holder"],
+        "title": "LockReleaseInput"
+      },
+      "LockReleaseOutput": {
+        "properties": {
+          "released": {
+            "type": "boolean",
+            "title": "Released"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "holder": {
+            "type": "string",
+            "title": "Holder"
+          }
+        },
+        "type": "object",
+        "required": ["released", "name", "holder"],
+        "title": "LockReleaseOutput"
+      },
+      "LockStatusOutput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "holder": {
+            "type": "string",
+            "title": "Holder"
+          },
+          "expires_at": {
+            "type": "integer",
+            "title": "Expires At",
+            "description": "Unix-мс окончания аренды; 0 — бессрочно"
+          }
+        },
+        "type": "object",
+        "required": ["name", "holder", "expires_at"],
+        "title": "LockStatusOutput"
       },
       "ValidationError": {
         "properties": {
