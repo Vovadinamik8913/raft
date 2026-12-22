@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/entity"
 	"github.com/Vovadinamik8913/raft/internal/kv"
+	"github.com/Vovadinamik8913/raft/internal/lock"
 	"github.com/rs/zerolog/log"
 )
 
@@ -22,24 +24,26 @@ const (
 	ElectionTimeoutMax = 1000 * time.Millisecond
 	HeartbeatInterval  = 50 * time.Millisecond
 
-	// Целевой размер команд в RPC; одна крупная запись передаётся целиком.
 	replicationBatchBytes = 4 << 20
 )
 
 var ErrUnavailable = errors.New("raft node unavailable")
 
 type RaftNode struct {
-	ID          string
-	Peers       []string
-	State       *entity.State
-	client      *client.Client
-	wake        chan struct{}
-	changed     chan struct{}
-	store       kv.Store
-	lastApplied int
-	now         func() int64
+	ID            string
+	Peers         []string
+	State         *entity.State
+	client        *client.Client
+	wake          chan struct{}
+	changed       chan struct{}
+	store         kv.Store
+	lastApplied   int
+	leaseNow      func() time.Time
+	advertise     string
+	leases        lock.Store
+	leaderBarrier int
 
-	casResults map[string]kv.CASResult
+	casResults map[string]kv.ApplyResult
 	casWaiters map[string]bool
 
 	electionDeadline time.Time
@@ -62,32 +66,39 @@ type rpcRequest struct {
 	append *dto.AppendEntriesRequest
 }
 
-func NewRaftNode(id string, peers []string) (*RaftNode, error) {
+func NewRaftNode(id string, peers []string, advertised ...string) (*RaftNode, error) {
 	if strings.TrimSpace(id) == "" {
 		return nil, errors.New("node ID must not be empty")
+	}
+	advertise := ""
+	if len(advertised) > 0 && advertised[0] != "" {
+		var err error
+		advertise, err = NormalizeURL(advertised[0])
+		if err != nil {
+			return nil, err
+		}
 	}
 	unique := make([]string, 0, len(peers))
 	seen := make(map[string]bool)
 	for _, peer := range peers {
-		u, err := url.Parse(strings.TrimSpace(peer))
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-			u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return nil, fmt.Errorf("invalid peer URL %q: expected http(s)://host:port", peer)
+		normalized, err := NormalizeURL(peer)
+		if err != nil {
+			return nil, err
 		}
-		u.Host = strings.ToLower(u.Host)
-		u.Path = ""
-		peer = u.String()
-		if !seen[peer] {
-			seen[peer] = true
-			unique = append(unique, peer)
+		if normalized == advertise {
+			return nil, errors.New("peers must not include self")
+		}
+		if !seen[normalized] {
+			seen[normalized] = true
+			unique = append(unique, normalized)
 		}
 	}
 	return &RaftNode{
 		ID: id, Peers: unique, State: entity.NewState(),
-		client:  client.New(),
-		wake:    make(chan struct{}, 1),
-		changed: make(chan struct{}),
-		now:     func() int64 { return time.Now().UnixMilli() },
+		client:   client.New(),
+		wake:     make(chan struct{}, 1),
+		changed:  make(chan struct{}),
+		leaseNow: time.Now, advertise: advertise,
 	}, nil
 }
 
@@ -164,6 +175,7 @@ func (n *RaftNode) startElection() (int, bool) {
 	n.State.VotedFor = n.ID
 	n.State.State = entity.Candidate
 	n.State.LeaderID = ""
+	n.State.LeaderURL = ""
 	n.votes = map[string]bool{n.ID: true}
 	n.resetDeadline()
 	log.Info().Int("term", term).Msg("started election")
@@ -176,12 +188,14 @@ func (n *RaftNode) startElection() (int, bool) {
 func (n *RaftNode) becomeLeader() {
 	n.State.State = entity.Leader
 	n.State.LeaderID = n.ID
+	n.State.LeaderURL = n.advertise
 	n.State.NextIndex = make(map[string]int, len(n.Peers))
 	n.State.MatchIndex = make(map[string]int, len(n.Peers))
 	for _, peer := range n.Peers {
 		n.State.NextIndex[peer] = len(n.State.Log) + 1
 	}
 	n.State.Log = append(n.State.Log, entity.LogEntry{Term: n.State.CurrentTerm, Command: []byte(kv.NoOp)})
+	n.leaderBarrier = len(n.State.Log)
 	n.advanceCommit()
 	log.Info().Int("term", n.State.CurrentTerm).Msg("became leader")
 }
@@ -271,7 +285,7 @@ func (n *RaftNode) sendHeartbeats(ctx context.Context, workers *sync.WaitGroup, 
 			for i := range entries {
 				entries[i].Command = append([]byte(nil), entries[i].Command...)
 			}
-			req := dto.AppendEntriesRequest{Term: term, LeaderID: n.ID, PrevLogIndex: prev,
+			req := dto.AppendEntriesRequest{Term: term, LeaderID: n.ID, LeaderURL: n.advertise, PrevLogIndex: prev,
 				PrevLogTerm: prevTerm, Entries: entries, LeaderCommit: n.State.CommitIndex}
 			n.State.Mu.RUnlock()
 			inFlight[peer] = term
@@ -318,6 +332,7 @@ func (n *RaftNode) followHigherTerm(term int) {
 	n.State.VotedFor = ""
 	n.State.State = entity.Follower
 	n.State.LeaderID = ""
+	n.State.LeaderURL = ""
 	n.votes = nil
 	n.signalChanged()
 	n.resetDeadline()
@@ -364,6 +379,10 @@ func (n *RaftNode) AppendEntries(req dto.AppendEntriesRequest) (dto.AppendEntrie
 		}
 		n.State.State = entity.Follower
 		n.State.LeaderID = req.LeaderID
+		n.State.LeaderURL = ""
+		if normalized, err := NormalizeURL(req.LeaderURL); err == nil && n.knownPeer(normalized) {
+			n.State.LeaderURL = normalized
+		}
 		n.votes = nil
 		n.resetDeadline()
 		if req.PrevLogIndex <= len(n.State.Log) &&
@@ -413,5 +432,41 @@ func (n *RaftNode) stop() {
 	n.stopped = true
 	n.State.State = entity.Follower
 	n.State.LeaderID = ""
+	n.State.LeaderURL = ""
 	n.signalChanged()
+}
+
+// NormalizeURL допускает только базовый http(s)://host:port.
+func NormalizeURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Port() == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || (u.Path != "" && u.Path != "/") || u.RawPath != "" {
+		return "", fmt.Errorf("invalid node URL %q: expected http(s)://host:port", raw)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1 || port > 65535 {
+		return "", fmt.Errorf("invalid port in node URL %q", raw)
+	}
+	u.Host = strings.ToLower(u.Host)
+	u.Path = ""
+	return u.String(), nil
+}
+
+func (n *RaftNode) knownPeer(raw string) bool {
+	for _, peer := range n.Peers {
+		if peer == raw {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientRoute читает роль и адрес одним снимком состояния.
+func (n *RaftNode) ClientRoute() (bool, string) {
+	n.State.Mu.RLock()
+	defer n.State.Mu.RUnlock()
+	if n.stopped {
+		return false, ""
+	}
+	return n.State.State == entity.Leader, n.State.LeaderURL
 }

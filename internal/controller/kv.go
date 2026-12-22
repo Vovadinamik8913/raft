@@ -49,18 +49,17 @@ func (ctrl *Controller) PostQuery(c *gin.Context) {
 		invalid(c, []any{"body", "value"}, "Expected a valid JSON value", "value_error")
 		return
 	}
-	ttlMS, ok := parseTTLMS(fields["ttl_ms"])
-	if !ok {
-		invalid(c, []any{"body", "ttl_ms"}, "ttl_ms must be an integer between 1 and 86400000", "value_error")
-		return
-	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
-	if err := ctrl.node.Put(ctx, item, ttlMS); err != nil {
+	if !ctrl.routeClient(c) {
+		return
+	}
+	index, err := ctrl.node.Put(ctx, item)
+	if err != nil {
 		ctrl.raftError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, item)
+	c.JSON(http.StatusOK, dto.HashtableWriteOutput{LeaderLogIndex: index})
 }
 
 func (ctrl *Controller) GetQuery(c *gin.Context) {
@@ -69,9 +68,12 @@ func (ctrl *Controller) GetQuery(c *gin.Context) {
 		invalid(c, []any{"query", "key"}, "Key must contain at least one character", "string_too_short")
 		return
 	}
+	if !ctrl.routeClient(c) {
+		return
+	}
 	item, ok := ctrl.node.Get(key)
 	if !ok {
-		c.JSON(http.StatusNotFound, gin.H{"error": "key not found"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "not_found"})
 		return
 	}
 	c.JSON(http.StatusOK, item)

@@ -107,6 +107,11 @@ func (n *RaftNode) addEntriesResult(applied bool, first, last, term int) dto.Add
 
 func (n *RaftNode) AddEntries(ctx context.Context, commands []json.RawMessage) (dto.AddEntriesResponse, error) {
 	n.State.Mu.Lock()
+	return n.addEntriesLocked(ctx, commands)
+}
+
+// addEntriesLocked принимает State.Mu и освобождает его перед возвратом.
+func (n *RaftNode) addEntriesLocked(ctx context.Context, commands []json.RawMessage) (dto.AddEntriesResponse, error) {
 	if n.stopped {
 		n.State.Mu.Unlock()
 		return dto.AddEntriesResponse{}, ErrUnavailable
@@ -150,6 +155,11 @@ func (n *RaftNode) AddEntries(ctx context.Context, commands []json.RawMessage) (
 		case <-changed:
 		case <-ctx.Done():
 			n.State.Mu.Lock()
+			if len(n.State.Log) >= last && n.State.Log[last-1].Term == term && n.State.CommitIndex >= last {
+				resp := n.addEntriesResult(true, first, last, term)
+				n.State.Mu.Unlock()
+				return resp, nil
+			}
 			resp := n.addEntriesResult(false, first, last, term)
 			n.State.Mu.Unlock()
 			return resp, ctx.Err()

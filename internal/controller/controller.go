@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -144,26 +143,37 @@ func requestError(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"error": err.Error()})
 }
 
-// parseTTLMS читает опциональное поле ttl_ms: отсутствие или null — 0 (без TTL);
-// иначе целое от 1 до 86400000.
-func parseTTLMS(raw json.RawMessage) (int64, bool) {
-	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return 0, true
+// routeClient перенаправляет только на известный адрес лидера.
+func (ctrl *Controller) routeClient(c *gin.Context) bool {
+	leader, target := ctrl.node.ClientRoute()
+	if leader {
+		return true
 	}
-	var ttlMS int64
-	if json.Unmarshal(raw, &ttlMS) != nil || ttlMS < 1 || ttlMS > 86400000 {
-		return 0, false
+	if target != "" {
+		c.Header("Location", target+c.Request.URL.RequestURI())
+		c.Status(http.StatusTemporaryRedirect)
+	} else {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "leader_unknown"})
 	}
-	return ttlMS, true
+	return false
 }
 
-// raftError отвечает ошибкой узла: 409 с leader_id для фолловера, иначе 503.
 func (ctrl *Controller) raftError(c *gin.Context, err error) {
-	status := http.StatusServiceUnavailable
-	body := gin.H{"error": err.Error()}
-	if errors.Is(err, node.ErrNotLeader) {
-		status = http.StatusConflict
-		body["leader_id"] = ctrl.node.Status().LeaderID
+	status, code := http.StatusServiceUnavailable, "apply_timeout"
+	switch {
+	case errors.Is(err, node.ErrNotLeader), errors.Is(err, node.ErrUnavailable):
+		// Роль могла измениться после отказа в приёме; исходный запрос не принят.
+		_, target := ctrl.node.ClientRoute()
+		if target != "" {
+			c.Header("Location", target+c.Request.URL.RequestURI())
+			c.Status(http.StatusTemporaryRedirect)
+			return
+		}
+		code = "leader_unknown"
+	case errors.Is(err, node.ErrLeadershipLost):
+		status, code = http.StatusConflict, "entry_lost"
+	case errors.Is(err, node.ErrNotReady):
+		code = "leader_not_ready"
 	}
-	c.JSON(status, body)
+	c.JSON(status, gin.H{"error": code})
 }
