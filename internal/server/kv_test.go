@@ -29,7 +29,7 @@ func TestKVWriteReadValidation(t *testing.T) {
 	h := newRouter(n)
 	for _, value := range []string{`"hello"`, `9007199254740993`, `[true,null,{}]`, `{"nested":false}`, `null`, `true`, `false`} {
 		body := `{"key":"x","value":` + value + `}`
-		if w := request(h, "POST", "/query", body); w.Code != 200 || strings.TrimSpace(w.Body.String()) != body {
+		if w := request(h, "POST", "/query", body); w.Code != 200 || !strings.Contains(w.Body.String(), `"leader_log_index":`) {
 			t.Fatalf("write %s: %d %s", value, w.Code, w.Body)
 		}
 		w := request(h, "GET", "/query?key=x", "")
@@ -67,7 +67,7 @@ func TestKVWriteReadValidation(t *testing.T) {
 func TestFollowerAppliesOnlyCommittedKV(t *testing.T) {
 	n, _ := node.NewRaftNode("two", nil)
 	h := newRouter(n)
-	if w := request(h, "POST", "/query", `{"key":"x","value":1}`); w.Code != 409 {
+	if w := request(h, "POST", "/query", `{"key":"x","value":1}`); w.Code != 503 {
 		t.Fatal(w.Code, w.Body)
 	}
 	entries := []entity.LogEntry{
@@ -79,8 +79,8 @@ func TestFollowerAppliesOnlyCommittedKV(t *testing.T) {
 	if resp, err := n.AppendEntries(req); err != nil || !resp.Success {
 		t.Fatal(resp, err)
 	}
-	if w := request(h, "GET", "/query?key=x", ""); w.Code != 404 {
-		t.Fatal(w.Code, w.Body)
+	if _, ok := n.Get("x"); ok {
+		t.Fatal("uncommitted value is visible")
 	}
 	if w := request(h, "GET", "/log", ""); strings.TrimSpace(w.Body.String()) != `[{"key":"x","value":null}]` {
 		t.Fatal(w.Body)
@@ -92,8 +92,8 @@ func TestFollowerAppliesOnlyCommittedKV(t *testing.T) {
 	if resp, err := n.AppendEntries(req); err != nil || !resp.Success {
 		t.Fatal(resp, err)
 	}
-	if w := request(h, "GET", "/query?key=x", ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"key":"x","value":null}` {
-		t.Fatal(w.Code, w.Body)
+	if item, ok := n.Get("x"); !ok || string(item.Value) != "null" {
+		t.Fatal(item, ok)
 	}
 }
 
@@ -105,7 +105,7 @@ func TestAPIDocumentation(t *testing.T) {
 		OpenAPI string         `json:"openapi"`
 		Paths   map[string]any `json:"paths"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil || spec.OpenAPI != "3.1.0" || len(spec.Paths) != 2 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil || spec.OpenAPI != "3.1.0" || len(spec.Paths) != 4 {
 		t.Fatal(w.Code, w.Body)
 	}
 	w = request(h, "GET", "/docs", "")

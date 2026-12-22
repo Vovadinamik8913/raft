@@ -9,7 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	node "github.com/Vovadinamik8913/raft/internal/core"
 	"github.com/Vovadinamik8913/raft/internal/dto"
 	"github.com/Vovadinamik8913/raft/internal/kv"
 	"github.com/gin-gonic/gin"
@@ -52,17 +51,15 @@ func (ctrl *Controller) PostQuery(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
-	if err := ctrl.node.Put(ctx, item); err != nil {
-		status := http.StatusServiceUnavailable
-		body := gin.H{"error": err.Error()}
-		if errors.Is(err, node.ErrNotLeader) {
-			status = http.StatusConflict
-			body["leader_id"] = ctrl.node.Status().LeaderID
-		}
-		c.JSON(status, body)
+	if !ctrl.routeClient(c) {
 		return
 	}
-	c.JSON(http.StatusOK, item)
+	index, err := ctrl.node.Put(ctx, item)
+	if err != nil {
+		ctrl.raftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.HashtableWriteOutput{LeaderLogIndex: index})
 }
 
 func (ctrl *Controller) GetQuery(c *gin.Context) {
@@ -71,9 +68,12 @@ func (ctrl *Controller) GetQuery(c *gin.Context) {
 		invalid(c, []any{"query", "key"}, "Key must contain at least one character", "string_too_short")
 		return
 	}
+	if !ctrl.routeClient(c) {
+		return
+	}
 	item, ok := ctrl.node.Get(key)
 	if !ok {
-		c.JSON(http.StatusNotFound, gin.H{"error": "key not found"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "not_found"})
 		return
 	}
 	c.JSON(http.StatusOK, item)

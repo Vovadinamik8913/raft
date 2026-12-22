@@ -18,3 +18,7 @@ type ValidationError struct {
 type HTTPValidationError struct {
 	Detail []ValidationError `json:"detail"`
 }
+
+type HashtableWriteOutput struct {
+	LeaderLogIndex int `json:"leader_log_index"`
+}

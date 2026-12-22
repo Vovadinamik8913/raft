@@ -142,3 +142,38 @@ func requestError(c *gin.Context, err error) {
 	}
 	c.JSON(status, gin.H{"error": err.Error()})
 }
+
+// routeClient перенаправляет только на известный адрес лидера.
+func (ctrl *Controller) routeClient(c *gin.Context) bool {
+	leader, target := ctrl.node.ClientRoute()
+	if leader {
+		return true
+	}
+	if target != "" {
+		c.Header("Location", target+c.Request.URL.RequestURI())
+		c.Status(http.StatusTemporaryRedirect)
+	} else {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "leader_unknown"})
+	}
+	return false
+}
+
+func (ctrl *Controller) raftError(c *gin.Context, err error) {
+	status, code := http.StatusServiceUnavailable, "apply_timeout"
+	switch {
+	case errors.Is(err, node.ErrNotLeader), errors.Is(err, node.ErrUnavailable):
+		// Роль могла измениться после отказа в приёме; исходный запрос не принят.
+		_, target := ctrl.node.ClientRoute()
+		if target != "" {
+			c.Header("Location", target+c.Request.URL.RequestURI())
+			c.Status(http.StatusTemporaryRedirect)
+			return
+		}
+		code = "leader_unknown"
+	case errors.Is(err, node.ErrLeadershipLost):
+		status, code = http.StatusConflict, "entry_lost"
+	case errors.Is(err, node.ErrNotReady):
+		code = "leader_not_ready"
+	}
+	c.JSON(status, gin.H{"error": code})
+}

@@ -5,24 +5,39 @@ import (
 	"encoding/json"
 
 	"github.com/Vovadinamik8913/raft/internal/dto"
+	"github.com/Vovadinamik8913/raft/internal/entity"
 	"github.com/Vovadinamik8913/raft/internal/kv"
 )
 
 // applyCommitted вызывается только под State.Mu после продвижения CommitIndex.
 func (n *RaftNode) applyCommitted() {
 	for n.lastApplied < n.State.CommitIndex {
-		n.store.Apply(n.State.Log[n.lastApplied].Command)
 		n.lastApplied++
+		raw := n.State.Log[n.lastApplied-1].Command
+		result := n.store.Apply(raw)
+		if result == nil {
+			result = n.leases.Apply(raw, n.leaseNow())
+		}
+		if result != nil && n.casWaiters[result.ID] {
+			if n.casResults == nil {
+				n.casResults = make(map[string]kv.ApplyResult)
+			}
+			n.casResults[result.ID] = *result
+		}
+		if n.State.State == entity.Leader && n.lastApplied == n.leaderBarrier {
+			n.leases.Rebase(n.leaseNow())
+		}
 	}
 }
 
-func (n *RaftNode) Put(ctx context.Context, item dto.HashtablePostInput) error {
+// Put возвращает индекс только после применения записи.
+func (n *RaftNode) Put(ctx context.Context, item dto.HashtablePostInput) (int, error) {
 	command, err := kv.Encode(item)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = n.AddEntries(ctx, []json.RawMessage{command})
-	return err
+	response, err := n.AddEntries(ctx, []json.RawMessage{command})
+	return response.LastIndex, err
 }
 
 func (n *RaftNode) Get(key string) (dto.HashtablePostOutput, bool) {

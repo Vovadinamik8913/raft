@@ -12,7 +12,10 @@ import (
 )
 
 func Run(parent context.Context, cfg config.Config) error {
-	n, err := node.NewRaftNode(cfg.ID, cfg.Peers)
+	if cfg.Advertise == "" {
+		cfg.Advertise = "http://localhost:" + cfg.Port
+	}
+	n, err := node.NewRaftNode(cfg.ID, cfg.Peers, cfg.Advertise)
 	if err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}

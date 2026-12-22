@@ -9,6 +9,7 @@ type State struct {
 	VotedFor    string
 	State       NodeState
 	LeaderID    string
+	LeaderURL   string
 	Log         []LogEntry
 	CommitIndex int
 	NextIndex   map[string]int

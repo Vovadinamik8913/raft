@@ -4,6 +4,7 @@ import "github.com/Vovadinamik8913/raft/internal/entity"
 
 type AppendEntriesRequest struct {
 	Term         int               `json:"term"`
+	LeaderURL    string            `json:"leader_url,omitempty"`
 	LeaderID     string            `json:"leader_id"`
 	PrevLogIndex int               `json:"prev_log_index"`
 	PrevLogTerm  int               `json:"prev_log_term"`
