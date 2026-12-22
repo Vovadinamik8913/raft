@@ -74,10 +74,24 @@ func (s *Store) now() int64 {
 	return time.Now().UnixMilli()
 }
 
-// Apply применяет команду лога к хранилищу.
-func (s *Store) Apply(command json.RawMessage) {
-	if command, ok := decodeCommand(command); ok {
-		s.set(command.Key, command.Value, command.TTLMS, command.EvaluatedAt)
+// Apply применяет команду лога и возвращает результат CAS-команды, если она ею является.
+func (s *Store) Apply(command json.RawMessage) *CASResult {
+	var head struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(command, &head) != nil {
+		return nil
+	}
+	switch head.Type {
+	case CommandType:
+		if command, ok := decodeCommand(command); ok {
+			s.set(command.Key, command.Value, command.TTLMS, command.EvaluatedAt)
+		}
+		return nil
+	case CASType:
+		return s.applyCAS(command)
+	default:
+		return nil
 	}
 }
 
