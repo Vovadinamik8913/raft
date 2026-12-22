@@ -29,7 +29,7 @@ Algorithm (Extended Version)»* (`docs/raft.pdf`).
 | 3 | Key-value поверх Raft + клиентский API (REST API)          | до 7.12  | ✅     |
 | 4 | CAS на KV + distributed lock + клиентский API (REST API)   | до 31.12 | ✅     |
 
-Обозначения: ✅ — реализовано, ⏳ — запланировано.
+Обозначения: ✅ — реализовано.
 
 ## Требования
 
@@ -150,6 +150,37 @@ curl -s http://192.168.1.10:8000/status | jq
   "leader_id": "node1"
 }
 ```
+
+Пример записи (отправлять на узел со `state: "LEADER"`):
+
+```bash
+curl -s -X POST http://localhost:8001/add_entries \
+  -H 'Content-Type: application/json' \
+  -d '{"entries":["hello",{"event":"created"}]}' | jq
+curl -s http://localhost:8001/show_log | jq
+```
+
+`POST /add_entries` принимает непустой массив любых JSON-значений, кроме `null`.
+Успешный ответ (HTTP 200): `applied: true` — записи закоммичены кворумом;
+`first_index..last_index` — индексы записей, `commit_index` — фиксация,
+`entries` — записи этого запроса с индексами, `next_index`/`match_index` —
+репликационные карты лидера по пирам (`match_index >= last_index` — узел
+получил записи):
+
+```json
+{"applied":true,"first_index":1,"last_index":2,"commit_index":2,
+ "entries":[{"index":1,"term":1,"command":"hello"},{"index":2,"term":1,"command":{"event":"created"}}],
+ "next_index":{"http://localhost:8002":3},"match_index":{"http://localhost:8002":2}}
+```
+
+Узел, который не является лидером, отвечает HTTP 409 с `leader_id` (если известен)
+и `applied: false`. Если лидерство потеряно в ожидании кворума — HTTP 503,
+`applied: false`, `commit_index < last_index`: записи остались в логе на индексах
+`first_index..last_index`, но не закоммичены; в `match_index` видно, кто успел
+подтвердить. Без кворума запрос ожидает, пока клиент не прервёт его или узел не
+потеряет лидерство. `GET /show_log` возвращает
+`{"entries":[{"index":1,"term":1,"command":"hello"}],"commit_index":1}`.
+Лог локальный: отстающий узел может временно показать меньше записей.
 
 ### Key-value API (Part 3)
 
@@ -287,37 +318,6 @@ try-lock: 200 `{"acquired":true,...}` при успехе, 409
 повторов; истечение ленивое — протухший ключ занимает память до следующей
 записи; чтения не линеаризуемы (как в Part 3); fencing-токены для внешних
 систем не реализованы.
-
-Пример записи (отправлять на узел со `state: "LEADER"`):
-
-```bash
-curl -s -X POST http://localhost:8001/add_entries \
-  -H 'Content-Type: application/json' \
-  -d '{"entries":["hello",{"event":"created"}]}' | jq
-curl -s http://localhost:8001/show_log | jq
-```
-
-`POST /add_entries` принимает непустой массив любых JSON-значений, кроме `null`.
-Успешный ответ (HTTP 200): `applied: true` — записи закоммичены кворумом;
-`first_index..last_index` — индексы записей, `commit_index` — фиксация,
-`entries` — записи этого запроса с индексами, `next_index`/`match_index` —
-репликационные карты лидера по пирам (`match_index >= last_index` — узел
-получил записи):
-
-```json
-{"applied":true,"first_index":1,"last_index":2,"commit_index":2,
- "entries":[{"index":1,"term":1,"command":"hello"},{"index":2,"term":1,"command":{"event":"created"}}],
- "next_index":{"http://localhost:8002":3},"match_index":{"http://localhost:8002":2}}
-```
-
-Узел, который не является лидером, отвечает HTTP 409 с `leader_id` (если известен)
-и `applied: false`. Если лидерство потеряно в ожидании кворума — HTTP 503,
-`applied: false`, `commit_index < last_index`: записи остались в логе на индексах
-`first_index..last_index`, но не закоммичены; в `match_index` видно, кто успел
-подтвердить. Без кворума запрос ожидает, пока клиент не прервёт его или узел не
-потеряет лидерство. `GET /show_log` возвращает
-`{"entries":[{"index":1,"term":1,"command":"hello"}],"commit_index":1}`.
-Лог локальный: отстающий узел может временно показать меньше записей.
 
 ## Make-цели
 

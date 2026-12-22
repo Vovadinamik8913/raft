@@ -325,7 +325,14 @@
             }
           },
           "409": {
-            "description": "Не владелец или срок истёк"
+            "description": "Не владелец или срок истёк",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockRenewErrorOutput"
+                }
+              }
+            }
           },
           "413": {
             "description": "Request body exceeds 64 MiB"
@@ -587,6 +594,29 @@
         "type": "object",
         "required": ["name", "holder", "ttl_ms"],
         "title": "LockRenewOutput"
+      },
+      "LockRenewErrorOutput": {
+        "properties": {
+          "error": {
+            "type": "string",
+            "title": "Error"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "holder": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "null"}
+            ],
+            "title": "Holder",
+            "description": "Токен текущего владельца; null — блокировка свободна"
+          }
+        },
+        "type": "object",
+        "required": ["error", "name", "holder"],
+        "title": "LockRenewErrorOutput"
       },
       "LockReleaseInput": {
         "properties": {

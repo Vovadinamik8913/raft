@@ -24,7 +24,8 @@ func TestLockEndpoints(t *testing.T) {
 		strings.TrimSpace(w.Body.String()) != `{"acquired":false,"name":"job","holder":"alice"}` {
 		t.Fatalf("second acquire: %d %s", w.Code, w.Body)
 	}
-	if w := request(h, "POST", "/lock/renew", `{"name":"job","holder":"bob","ttl_ms":60000}`); w.Code != 409 {
+	if w := request(h, "POST", "/lock/renew", `{"name":"job","holder":"bob","ttl_ms":60000}`); w.Code != 409 ||
+		strings.TrimSpace(w.Body.String()) != `{"error":"lock is held by another holder or expired","name":"job","holder":"alice"}` {
 		t.Fatalf("renew other: %d %s", w.Code, w.Body)
 	}
 	if w := request(h, "POST", "/lock/renew", `{"name":"job","holder":"alice","ttl_ms":60000}`); w.Code != 200 ||

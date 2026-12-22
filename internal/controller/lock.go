@@ -117,8 +117,8 @@ func (ctrl *Controller) PostLockRenew(c *gin.Context) {
 		return
 	}
 	if !result.Swapped {
-		c.JSON(http.StatusConflict, gin.H{"error": "lock is held by another holder or expired",
-			"name": input.Name, "holder": currentHolder(result.Current)})
+		c.JSON(http.StatusConflict, dto.LockRenewErrorOutput{
+			Error: "lock is held by another holder or expired", Name: input.Name, Holder: currentHolder(result.Current)})
 		return
 	}
 	c.JSON(http.StatusOK, dto.LockRenewOutput{Name: input.Name, Holder: input.Holder, TTLMS: input.TTLMS})

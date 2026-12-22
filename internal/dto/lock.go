@@ -23,6 +23,14 @@ type LockRenewOutput struct {
 	TTLMS  int64  `json:"ttl_ms"`
 }
 
+// LockRenewErrorOutput — ответ 409 POST /lock/renew: holder указывает на
+// токен текущего владельца (null — блокировка свободна).
+type LockRenewErrorOutput struct {
+	Error  string  `json:"error"`
+	Name   string  `json:"name"`
+	Holder *string `json:"holder"`
+}
+
 // LockReleaseOutput — ответ DELETE /lock.
 type LockReleaseOutput struct {
 	Released bool   `json:"released"`
